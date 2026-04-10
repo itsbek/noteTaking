@@ -1,7 +1,70 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 
-dotenv.config();
+/**
+ * Loads environment variables at startup.
+ *
+ * Priority:
+ *   1. MASTER_KEY is set in OS env AND .env.enc exists as a regular file
+ *      → decrypt in-memory with AES-256-GCM, populate process.env
+ *   2. Otherwise → dotenv.config() loads .env from disk (dev / unsealed mode)
+ *
+ * The decrypted content never touches disk. MASTER_KEY itself is never
+ * overwritten even if it appears inside the encrypted .env.
+ */
+function loadEnv(): void {
+  const masterKeyHex = process.env['MASTER_KEY'];
+  const encPath = path.resolve(process.cwd(), '.env.enc');
+
+  // Use statSync so we also reject a directory (Docker bind-mount edge case)
+  const stat = fs.statSync(encPath, { throwIfNoEntry: false });
+  const encExists = stat?.isFile() ?? false;
+
+  if (masterKeyHex && encExists) {
+    if (masterKeyHex.length !== 64) {
+      throw new Error('MASTER_KEY must be exactly 64 hex characters (32 bytes).');
+    }
+
+    const key = Buffer.from(masterKeyHex, 'hex');
+
+    let payload: { iv: string; tag: string; data: string };
+    try {
+      payload = JSON.parse(fs.readFileSync(encPath, 'utf8')) as typeof payload;
+    } catch {
+      throw new Error('Failed to parse .env.enc — file may be corrupt.');
+    }
+
+    const iv         = Buffer.from(payload.iv,   'base64');
+    const tag        = Buffer.from(payload.tag,  'base64');
+    const ciphertext = Buffer.from(payload.data, 'base64');
+
+    let plaintext: Buffer;
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    } catch {
+      throw new Error('Failed to decrypt .env.enc — wrong MASTER_KEY or corrupted file.');
+    }
+
+    // Merge decrypted vars into process.env without overwriting already-set values
+    // (e.g. MASTER_KEY itself, NODE_ENV set by Docker compose, etc.)
+    const parsed = dotenv.parse(plaintext);
+    for (const [k, v] of Object.entries(parsed)) {
+      if (process.env[k] === undefined) {
+        process.env[k] = v;
+      }
+    }
+  } else {
+    // Dev / unsealed mode — standard dotenv behaviour
+    dotenv.config();
+  }
+}
+
+loadEnv();
 
 /** Zod schema for all required and optional environment variables */
 const envSchema = z.object({

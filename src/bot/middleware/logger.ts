@@ -7,11 +7,12 @@ import { logger } from '../../utils/logger';
  */
 export async function loggerMiddleware(ctx: Context, next: NextFunction): Promise<void> {
   const userId = ctx.from?.id;
-  const username = ctx.from?.username ?? 'unknown';
-  const messageText = ctx.message?.text ?? ctx.callbackQuery?.data ?? '(no text)';
-  const preview = messageText.length > 60 ? messageText.slice(0, 60) + '...' : messageText;
+  const messageText = ctx.message?.text ?? '';
+  const label = messageText.startsWith('/')
+    ? (messageText.split(' ')[0] ?? '/unknown')
+    : ctx.callbackQuery ? '[callback]' : '[message]';
 
-  logger.info(`[Bot] User ${userId} (@${username}): ${preview}`);
+  logger.info(`[Bot] User ${userId}: ${label}`);
 
   const start = Date.now();
   await next();

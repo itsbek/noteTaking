@@ -57,6 +57,47 @@ else
   echo ".env already exists, skipping"
 fi
 
+# 6b. Optional — set up LUKS encrypted vault partition
+echo ""
+read -rp "Do you want to set up a LUKS encrypted vault partition for Obsidian? [y/N] " luks_choice
+if [[ "$luks_choice" =~ ^[Yy]$ ]]; then
+  echo ""
+  echo "Available block devices:"
+  lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
+  echo ""
+  read -rp "Enter device to encrypt (e.g. /dev/sda1): " luks_device
+
+  if [ -z "$luks_device" ] || [ ! -b "$luks_device" ]; then
+    echo "ERROR: '$luks_device' is not a valid block device. Skipping LUKS setup."
+  else
+    echo ""
+    echo "⚠️  WARNING: ALL DATA on $luks_device will be permanently destroyed."
+    read -rp "Type 'yes' to confirm: " luks_confirm
+    if [ "$luks_confirm" = "yes" ]; then
+      echo "[LUKS] Formatting $luks_device with LUKS (you will be prompted for a passphrase)..."
+      sudo cryptsetup luksFormat "$luks_device"
+
+      echo "[LUKS] Opening encrypted volume as 'vault'..."
+      sudo cryptsetup luksOpen "$luks_device" vault
+
+      echo "[LUKS] Creating ext4 filesystem..."
+      sudo mkfs.ext4 /dev/mapper/vault
+
+      sudo mkdir -p /mnt/vault
+      sudo mount /dev/mapper/vault /mnt/vault
+      sudo chown "$USER":"$USER" /mnt/vault
+
+      echo ""
+      echo "✅  LUKS vault mounted at /mnt/vault"
+      echo "   Set HOST_VAULT_PATH=/mnt/vault in your environment before running Docker."
+      echo "   Each reboot: cryptsetup luksOpen $luks_device vault && mount /dev/mapper/vault /mnt/vault"
+    else
+      echo "Skipping LUKS setup."
+    fi
+  fi
+fi
+echo ""
+
 # 7. Build TypeScript
 echo "[7/10] Building TypeScript..."
 npm run build

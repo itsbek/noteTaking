@@ -73,7 +73,7 @@ async function performSearch(ctx: Context, raw: string): Promise<void> {
 
     await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
   } catch (error) {
-    logger.error('Search failed', { error, query });
+    logger.error('Search failed', { error });
     await ctx.reply('❌ Search failed. Please try again.');
   }
 }

@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .env
+# .env.enc is intentionally NOT ignored — it is safe ciphertext (AES-256-GCM).
+# Commit it freely; without MASTER_KEY it is unreadable.
 *.log
 .DS_Store
 *.tsbuildinfo

@@ -6,11 +6,14 @@ services:
     container_name: personal-os
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
+      MASTER_KEY:                    # pulled from host shell — never hardcoded
       OBSIDIAN_VAULT_PATH: /vault   # always /vault inside the container
       NODE_ENV: production
     volumes:
+      - ./.env.enc:/app/.env.enc:ro
       - ${HOST_VAULT_PATH:-./vault}:/vault:rw
       - logs:/app/logs:rw
     # Security hardening
