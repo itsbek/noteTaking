@@ -1,0 +1,23 @@
+services:
+  personal-os:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: personal-os
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Inside the container the vault is always at /vault.
+      # The host-side path is set via HOST_VAULT_PATH in .env.
+      OBSIDIAN_VAULT_PATH: /vault
+      NODE_ENV: production
+    volumes:
+      - ${HOST_VAULT_PATH:-./vault}:/vault:rw
+      - logs:/app/logs
+    # No ports needed — bot uses outbound Telegram polling only.
+    # If you add a health-check HTTP endpoint later, expose it here.
+
+volumes:
+  logs:
+    driver: local

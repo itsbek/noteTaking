@@ -7,7 +7,7 @@ import { createDailyNote } from '../obsidian/modules/daily';
 import { syncCompletedTasksToObsidian } from './notion-to-obsidian';
 import { getOverdueTasks } from '../notion/modules/tasks';
 import { getActiveGoals } from '../notion/modules/goals';
-import { morningBriefing } from '../claude/summarise';
+import { morningBriefing } from '../llm/summarise';
 import { escapeHtml } from '../utils/formatter';
 
 /**

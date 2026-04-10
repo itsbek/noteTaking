@@ -6,7 +6,7 @@ import { getCompletedTasksThisWeek } from '../../notion/modules/tasks';
 import { countHabitsThisWeek } from '../../notion/modules/habits';
 import { getSportSessionsThisWeek } from '../../notion/modules/sport';
 import { getActiveGoals } from '../../notion/modules/goals';
-import { summariseWeek } from '../../claude/summarise';
+import { summariseWeek } from '../../llm/summarise';
 import { formatDate } from '../../utils/formatter';
 import { logger } from '../../utils/logger';
 
