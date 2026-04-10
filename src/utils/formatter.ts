@@ -120,3 +120,36 @@ export function formatDuration(minutes: number): string {
   const m = minutes % 60;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
+
+/**
+ * Sanitizes user-supplied text before writing to Obsidian files.
+ * Strips null bytes, normalizes line endings, enforces a hard length cap.
+ */
+export function sanitizeInput(text: string, maxLength = 10_000): string {
+  return text
+    .replace(/\0/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim()
+    .slice(0, maxLength);
+}
+
+/**
+ * Escapes a value for embedding in a YAML frontmatter field.
+ */
+export function yamlValue(text: string): string {
+  return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Converts a string to a filesystem-safe slug (lowercase, hyphens, max 80 chars).
+ */
+export function toSlug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}

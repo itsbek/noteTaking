@@ -2,14 +2,14 @@ import type { CommandContext, Context } from 'grammy';
 import { notionClient, notionRateLimiter } from '../../notion/client';
 import { DB_IDS } from '../../notion/databases';
 import { searchVault } from '../../obsidian/modules/search';
-import { escapeHtml, truncate } from '../../utils/formatter';
+import { sanitizeInput, escapeHtml, truncate } from '../../utils/formatter';
+import { SessionSet } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
-// In-memory store for users awaiting a search query
-const awaitingSearch = new Set<number>();
+const awaitingSearch = new SessionSet();
 
 /**
- * /search [query] — searches Notion databases and Obsidian vault.
+ * /search [query] — searches Obsidian vault (primary) and Notion (secondary).
  */
 export async function searchCommand(ctx: CommandContext<Context>): Promise<void> {
   const userId = ctx.from?.id;
@@ -25,9 +25,6 @@ export async function searchCommand(ctx: CommandContext<Context>): Promise<void>
   }
 }
 
-/**
- * Handles text messages from users in the awaiting-search state.
- */
 export async function handleSearchReply(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId || !awaitingSearch.has(userId)) return false;
@@ -40,44 +37,38 @@ export async function handleSearchReply(ctx: Context): Promise<boolean> {
   return true;
 }
 
-async function performSearch(ctx: Context, query: string): Promise<void> {
+async function performSearch(ctx: Context, raw: string): Promise<void> {
+  const query = sanitizeInput(raw, 200);
   await ctx.reply(`🔍 Searching for "<b>${escapeHtml(query)}</b>"...`, { parse_mode: 'HTML' });
 
   try {
-    const [notionResults, obsidianResults] = await Promise.all([
-      searchNotion(query),
+    // Obsidian search runs directly on the local vault — always try first
+    const [obsidianResults, notionResults] = await Promise.all([
       searchVault(query, 5),
+      searchNotion(query),
     ]);
 
     const lines: string[] = [];
 
-    if (notionResults.length > 0) {
-      lines.push('<b>📋 Notion Results</b>');
-      for (const r of notionResults) {
-        lines.push(`  • [${r.db}] <b>${escapeHtml(r.title)}</b>`);
-      }
-    } else {
-      lines.push('<b>📋 Notion</b>: no results');
-    }
-
-    lines.push('');
-
+    lines.push('<b>📝 Obsidian</b>');
     if (obsidianResults.length > 0) {
-      lines.push('<b>📝 Obsidian Results</b>');
       for (const r of obsidianResults) {
         const excerpt = truncate(r.excerpt.replace(/\n/g, ' '), 80);
         lines.push(`  • <code>${escapeHtml(r.path)}</code>`);
         lines.push(`    <i>${escapeHtml(excerpt)}</i>`);
       }
     } else {
-      lines.push('<b>📝 Obsidian</b>: no results');
+      lines.push('  No results');
     }
 
-    if (notionResults.length === 0 && obsidianResults.length === 0) {
-      await ctx.reply(`No results found for "<b>${escapeHtml(query)}</b>".`, {
-        parse_mode: 'HTML',
-      });
-      return;
+    lines.push('');
+    lines.push('<b>📋 Notion</b>');
+    if (notionResults.length > 0) {
+      for (const r of notionResults) {
+        lines.push(`  • [${r.db}] ${escapeHtml(r.title)}`);
+      }
+    } else {
+      lines.push('  No results');
     }
 
     await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
@@ -90,16 +81,11 @@ async function performSearch(ctx: Context, query: string): Promise<void> {
 interface NotionSearchResult {
   db: string;
   title: string;
-  id: string;
 }
 
-/**
- * Searches Notion tasks, goals, and inbox by title.
- */
 async function searchNotion(query: string): Promise<NotionSearchResult[]> {
   const results: NotionSearchResult[] = [];
-
-  const databases: Array<{ id: string; label: string; titleProp: string }> = [
+  const databases = [
     { id: DB_IDS.TASKS, label: 'Task', titleProp: 'Task' },
     { id: DB_IDS.GOALS, label: 'Goal', titleProp: 'Goal' },
     { id: DB_IDS.INBOX, label: 'Inbox', titleProp: 'Name' },
@@ -110,23 +96,17 @@ async function searchNotion(query: string): Promise<NotionSearchResult[]> {
       notionRateLimiter.check();
       const response = await notionClient.databases.query({
         database_id: db.id,
-        filter: {
-          property: db.titleProp,
-          title: { contains: query },
-        },
+        filter: { property: db.titleProp, title: { contains: query } },
         page_size: 5,
       });
-
       for (const page of response.results) {
         const p = page as { id: string; properties: Record<string, unknown> };
-        const titleProp = p.properties[db.titleProp] as
-          | { title: Array<{ plain_text: string }> }
-          | undefined;
+        const titleProp = p.properties[db.titleProp] as { title: Array<{ plain_text: string }> } | undefined;
         const title = titleProp?.title?.[0]?.plain_text ?? '';
-        if (title) results.push({ db: db.label, title, id: p.id });
+        if (title) results.push({ db: db.label, title });
       }
-    } catch (error) {
-      logger.warn(`Notion search failed for ${db.label}`, { error });
+    } catch (err) {
+      logger.warn(`Notion search failed for ${db.label}`, { err });
     }
   }
 

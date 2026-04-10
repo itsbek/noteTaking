@@ -1,7 +1,9 @@
 import { InlineKeyboard } from 'grammy';
 import type { Context } from 'grammy';
+import { writeSportSession } from '../../obsidian/modules/sport';
 import { logSportSession, type SportType } from '../../notion/modules/sport';
-import { escapeHtml, formatDuration } from '../../utils/formatter';
+import { sanitizeInput, escapeHtml, formatDuration } from '../../utils/formatter';
+import { SessionStore } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
 type SportStep = 'type' | 'duration' | 'distance' | 'notes';
@@ -13,27 +15,20 @@ interface SportSession {
   distanceKm?: number;
 }
 
-const sportSessions = new Map<number, SportSession>();
+const sportSessions = new SessionStore<SportSession>();
 
 const SPORT_TYPE_KEYBOARD = new InlineKeyboard()
   .text('🏃 Run', 'sport_type_Run').text('🏋️ Gym', 'sport_type_Gym').row()
   .text('🚴 Cycling', 'sport_type_Cycling').text('🏊 Swimming', 'sport_type_Swimming').row()
   .text('⚽ Football', 'sport_type_Football').text('🎽 Other', 'sport_type_Other');
 
-/**
- * /sport — starts the interactive sport session logging flow.
- */
 export async function sportCommand(ctx: Context): Promise<void> {
   const userId = ctx.from?.id;
   if (!userId) return;
-
   sportSessions.set(userId, { step: 'type' });
   await ctx.reply('💪 What activity did you do?', { reply_markup: SPORT_TYPE_KEYBOARD });
 }
 
-/**
- * Handles text messages for users in the sport logging flow.
- */
 export async function handleSportReply(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId) return false;
@@ -66,7 +61,7 @@ export async function handleSportReply(ctx: Context): Promise<boolean> {
   }
 
   if (session.step === 'notes') {
-    const notes = text.toLowerCase() === 'skip' ? undefined : text;
+    const notes = text.toLowerCase() === 'skip' ? undefined : sanitizeInput(text);
     await finishSportLog(ctx, session, notes);
     sportSessions.delete(userId);
     return true;
@@ -75,9 +70,6 @@ export async function handleSportReply(ctx: Context): Promise<boolean> {
   return false;
 }
 
-/**
- * Handles inline keyboard callbacks for sport type selection.
- */
 export async function handleSportCallback(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId) return false;
@@ -95,33 +87,34 @@ export async function handleSportCallback(ctx: Context): Promise<boolean> {
   return true;
 }
 
-async function finishSportLog(
-  ctx: Context,
-  session: SportSession,
-  notes?: string
-): Promise<void> {
+async function finishSportLog(ctx: Context, session: SportSession, notes?: string): Promise<void> {
+  const activityLabel = session.type === 'Other' ? 'Workout' : (session.type ?? 'Workout');
+  const distanceStr = session.distanceKm ? ` · ${session.distanceKm}km` : '';
+  const input = {
+    activity: `${activityLabel}${distanceStr}`,
+    type: session.type ?? ('Other' as SportType),
+    durationMin: session.durationMin!,
+    distanceKm: session.distanceKm,
+    notes,
+  };
+
   try {
-    const activityLabel = session.type === 'Other' ? 'Workout' : (session.type ?? 'Workout');
-    const distanceStr = session.distanceKm ? ` · ${session.distanceKm}km` : '';
-    const activityTitle = `${activityLabel}${distanceStr}`;
+    // Primary — Obsidian
+    await writeSportSession(input);
 
-    const logged = await logSportSession({
-      activity: activityTitle,
-      type: session.type ?? 'Other',
-      durationMin: session.durationMin!,
-      distanceKm: session.distanceKm,
-      notes,
-    });
+    // Secondary — Notion (best-effort)
+    logSportSession(input).catch((err) =>
+      logger.warn('Notion sport sync failed (data safe in Obsidian)', { err })
+    );
 
-    const distanceLine = logged.distanceKm ? `\n📏 Distance: <b>${logged.distanceKm} km</b>` : '';
+    const distanceLine = input.distanceKm ? `\n📏 Distance: <b>${input.distanceKm} km</b>` : '';
     const notesLine = notes ? `\n📝 ${escapeHtml(notes)}` : '';
-
     await ctx.reply(
-      `✅ Workout logged!\n\n🏅 <b>${escapeHtml(logged.activity)}</b>\n⏱ Duration: <b>${formatDuration(logged.durationMin)}</b>${distanceLine}${notesLine}`,
+      `✅ Workout logged!\n\n🏅 <b>${escapeHtml(input.activity)}</b>\n⏱ Duration: <b>${formatDuration(input.durationMin)}</b>${distanceLine}${notesLine}`,
       { parse_mode: 'HTML' }
     );
   } catch (error) {
-    logger.error('Failed to log sport session via bot', { error });
+    logger.error('Failed to log sport session', { error });
     await ctx.reply('❌ Failed to log workout. Please try again.');
   }
 }

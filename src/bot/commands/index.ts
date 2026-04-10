@@ -10,11 +10,7 @@ import { reviewCommand, handleReviewReply, handleReviewCallback } from './review
 import { searchCommand, handleSearchReply } from './search';
 import { helpCommand } from './help';
 
-/**
- * Registers all bot commands and their associated message/callback handlers.
- */
 export function registerCommands(bot: Bot<Context>): void {
-  // Commands
   bot.command('start', async (ctx) => {
     await ctx.reply(
       `👋 <b>Welcome to Personal OS</b>\n\nYour self-hosted life management system.\n\nUse /help to see all available commands.`,
@@ -32,7 +28,6 @@ export function registerCommands(bot: Bot<Context>): void {
   bot.command('review', reviewCommand);
   bot.command('search', searchCommand);
 
-  // Text message routing — try each interactive handler in priority order
   bot.on('message:text', async (ctx) => {
     if (await handleCaptureReply(ctx)) return;
     if (await handleTaskReply(ctx)) return;
@@ -43,7 +38,6 @@ export function registerCommands(bot: Bot<Context>): void {
     if (await handleSearchReply(ctx)) return;
   });
 
-  // Callback query routing
   bot.on('callback_query:data', async (ctx) => {
     if (await handleTaskCallback(ctx)) return;
     if (await handleGoalCallback(ctx)) return;

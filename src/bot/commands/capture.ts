@@ -1,14 +1,14 @@
 import type { CommandContext, Context } from 'grammy';
+import { writeInboxEntry } from '../../obsidian/modules/inbox';
 import { addToInbox } from '../../notion/modules/inbox';
-import { escapeHtml, truncate } from '../../utils/formatter';
+import { sanitizeInput, escapeHtml, truncate } from '../../utils/formatter';
+import { SessionSet } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
-// In-memory store for users awaiting a capture reply
-const awaitingCapture = new Set<number>();
+const awaitingCapture = new SessionSet();
 
 /**
- * /capture [text] — Adds text to Notion Inbox.
- * If no text provided, prompts the user and waits for their reply.
+ * /capture [text] — writes to Obsidian Inbox (primary), then syncs to Notion (best-effort).
  */
 export async function captureCommand(ctx: CommandContext<Context>): Promise<void> {
   const userId = ctx.from?.id;
@@ -24,10 +24,6 @@ export async function captureCommand(ctx: CommandContext<Context>): Promise<void
   }
 }
 
-/**
- * Message handler for users in the awaiting-capture state.
- * Call this from the bot's message handler for text messages.
- */
 export async function handleCaptureReply(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId || !awaitingCapture.has(userId)) return false;
@@ -40,10 +36,17 @@ export async function handleCaptureReply(ctx: Context): Promise<boolean> {
   return true;
 }
 
-/** Shared logic to perform the actual capture and send confirmation */
-async function performCapture(ctx: Context, text: string): Promise<void> {
+async function performCapture(ctx: Context, raw: string): Promise<void> {
+  const text = sanitizeInput(raw);
   try {
-    await addToInbox(text, 'Telegram');
+    // Primary — Obsidian (must succeed)
+    await writeInboxEntry(text);
+
+    // Secondary — Notion (best-effort, non-blocking)
+    addToInbox(text, 'Telegram').catch((err) =>
+      logger.warn('Notion inbox sync failed (data safe in Obsidian)', { err })
+    );
+
     const preview = truncate(escapeHtml(text), 100);
     await ctx.reply(`✅ Captured: "<b>${preview}</b>"`, { parse_mode: 'HTML' });
   } catch (error) {

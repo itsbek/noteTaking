@@ -1,7 +1,9 @@
-import { Bot, InlineKeyboard } from 'grammy';
+import { InlineKeyboard } from 'grammy';
 import type { Context } from 'grammy';
+import { writeTask } from '../../obsidian/modules/tasks';
 import { createTask, type TaskArea, type TaskPriority } from '../../notion/modules/tasks';
-import { parseNaturalDate, formatDate, escapeHtml } from '../../utils/formatter';
+import { parseNaturalDate, formatDate, sanitizeInput, escapeHtml } from '../../utils/formatter';
+import { SessionStore } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
 type TaskStep = 'title' | 'area' | 'priority' | 'due';
@@ -13,8 +15,7 @@ interface TaskSession {
   priority?: TaskPriority;
 }
 
-// In-memory session store for multi-step task creation
-const taskSessions = new Map<number, TaskSession>();
+const taskSessions = new SessionStore<TaskSession>();
 
 const AREA_KEYBOARD = new InlineKeyboard()
   .text('Work', 'task_area_Work').text('Study', 'task_area_Study').text('Personal', 'task_area_Personal').row()
@@ -26,21 +27,13 @@ const PRIORITY_KEYBOARD = new InlineKeyboard()
   .text('🟡 P3 Medium', 'task_prio_P3-Medium').row()
   .text('🟢 P4 Low', 'task_prio_P4-Low');
 
-/**
- * /task — starts the interactive task creation flow.
- */
 export async function taskCommand(ctx: Context): Promise<void> {
   const userId = ctx.from?.id;
   if (!userId) return;
-
   taskSessions.set(userId, { step: 'title' });
   await ctx.reply("📝 What's the task?");
 }
 
-/**
- * Handles text messages for users in the task creation flow.
- * Returns true if the message was consumed by this handler.
- */
 export async function handleTaskReply(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId) return false;
@@ -51,8 +44,7 @@ export async function handleTaskReply(ctx: Context): Promise<boolean> {
   if (session.step === 'title') {
     const title = ctx.message?.text?.trim();
     if (!title) return false;
-
-    session.title = title;
+    session.title = sanitizeInput(title);
     session.step = 'area';
     await ctx.reply('Which area?', { reply_markup: AREA_KEYBOARD });
     return true;
@@ -67,7 +59,7 @@ export async function handleTaskReply(ctx: Context): Promise<boolean> {
       if (parsed) {
         dueDate = formatDate(parsed);
       } else {
-        await ctx.reply('⚠️ Could not parse that date. Please try again (e.g. "tomorrow", "25 Apr") or type "skip".');
+        await ctx.reply('⚠️ Could not parse that date. Try "tomorrow", "25 Apr", or "skip".');
         return true;
       }
     }
@@ -80,9 +72,6 @@ export async function handleTaskReply(ctx: Context): Promise<boolean> {
   return false;
 }
 
-/**
- * Handles inline keyboard callbacks for the task flow.
- */
 export async function handleTaskCallback(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId) return false;
@@ -112,34 +101,31 @@ export async function handleTaskCallback(ctx: Context): Promise<boolean> {
   return false;
 }
 
-/** Completes task creation and confirms to user */
-async function finishTaskCreation(
-  ctx: Context,
-  session: TaskSession,
-  dueDate?: string
-): Promise<void> {
+async function finishTaskCreation(ctx: Context, session: TaskSession, dueDate?: string): Promise<void> {
+  const input = {
+    title: session.title!,
+    area: session.area,
+    priority: session.priority ?? ('P3-Medium' as TaskPriority),
+    dueDate,
+  };
+
   try {
-    const task = await createTask({
-      title: session.title!,
-      area: session.area,
-      priority: session.priority ?? 'P3-Medium',
-      dueDate,
-    });
+    // Primary — Obsidian
+    await writeTask(input);
 
-    const dueLine = task.dueDate ? `\n📅 Due: <b>${task.dueDate}</b>` : '';
-    const areaLine = task.area ? `\n📂 Area: <b>${task.area}</b>` : '';
+    // Secondary — Notion (best-effort)
+    createTask(input).catch((err) =>
+      logger.warn('Notion task sync failed (data safe in Obsidian)', { err })
+    );
 
+    const dueLine = dueDate ? `\n📅 Due: <b>${dueDate}</b>` : '';
+    const areaLine = input.area ? `\n📂 Area: <b>${input.area}</b>` : '';
     await ctx.reply(
-      `✅ Task created!\n\n📋 <b>${escapeHtml(task.title)}</b>${areaLine}\n🎯 Priority: <b>${task.priority}</b>${dueLine}`,
+      `✅ Task created!\n\n📋 <b>${escapeHtml(input.title)}</b>${areaLine}\n🎯 Priority: <b>${input.priority}</b>${dueLine}`,
       { parse_mode: 'HTML' }
     );
   } catch (error) {
-    logger.error('Failed to create task via bot', { error });
+    logger.error('Failed to create task', { error });
     await ctx.reply('❌ Failed to create task. Please try again.');
   }
-}
-
-// Attach handlers to bot instance
-export function registerTaskHandlers(bot: Bot): void {
-  bot.command('task', taskCommand);
 }

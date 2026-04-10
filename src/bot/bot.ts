@@ -4,6 +4,7 @@ import { env } from '../utils/env';
 import { logger } from '../utils/logger';
 import { authMiddleware } from './middleware/auth';
 import { loggerMiddleware } from './middleware/logger';
+import { rateLimitMiddleware } from './middleware/rateLimit';
 import { registerCommands } from './commands/index';
 
 let botInstance: Bot<Context> | null = null;
@@ -17,9 +18,10 @@ export function createBot(): Bot<Context> {
 
   const bot = new Bot<Context>(env.TELEGRAM_BOT_TOKEN);
 
-  // Global middleware — order matters: log first, then auth
+  // Middleware order: log → auth (drop unknown) → rate limit → commands
   bot.use(loggerMiddleware);
   bot.use(authMiddleware);
+  bot.use(rateLimitMiddleware);
 
   // Register all commands and handlers
   registerCommands(bot);

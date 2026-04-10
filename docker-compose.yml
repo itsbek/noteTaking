@@ -8,15 +8,20 @@ services:
     env_file:
       - .env
     environment:
-      # Inside the container the vault is always at /vault.
-      # The host-side path is set via HOST_VAULT_PATH in .env.
-      OBSIDIAN_VAULT_PATH: /vault
+      OBSIDIAN_VAULT_PATH: /vault   # always /vault inside the container
       NODE_ENV: production
     volumes:
       - ${HOST_VAULT_PATH:-./vault}:/vault:rw
-      - logs:/app/logs
-    # No ports needed — bot uses outbound Telegram polling only.
-    # If you add a health-check HTTP endpoint later, expose it here.
+      - logs:/app/logs:rw
+    # Security hardening
+    read_only: true                 # root filesystem is read-only
+    tmpfs:
+      - /tmp:size=64m,mode=1777    # writable /tmp for Node internals
+    security_opt:
+      - no-new-privileges:true     # prevent privilege escalation
+    cap_drop:
+      - ALL                        # drop all Linux capabilities
+    # No ports — bot uses outbound Telegram polling only
 
 volumes:
   logs:

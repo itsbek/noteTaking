@@ -1,5 +1,6 @@
 import { InlineKeyboard } from 'grammy';
 import type { Context } from 'grammy';
+import { writeGoal } from '../../obsidian/modules/goals';
 import {
   createGoal,
   getActiveGoals,
@@ -7,7 +8,8 @@ import {
   type GoalArea,
   type GoalTimeframe,
 } from '../../notion/modules/goals';
-import { escapeHtml } from '../../utils/formatter';
+import { sanitizeInput, escapeHtml } from '../../utils/formatter';
+import { SessionStore } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
 type GoalStep = 'text' | 'area' | 'timeframe';
@@ -18,7 +20,7 @@ interface GoalSession {
   area?: GoalArea;
 }
 
-const goalSessions = new Map<number, GoalSession>();
+const goalSessions = new SessionStore<GoalSession>();
 
 const GOAL_AREA_KEYBOARD = new InlineKeyboard()
   .text('Career', 'goal_area_Career').text('Health', 'goal_area_Health').row()
@@ -34,16 +36,10 @@ const GOAL_ACTION_KEYBOARD = new InlineKeyboard()
   .text('➕ Add goal', 'goal_action_add')
   .text('📋 List goals', 'goal_action_list');
 
-/**
- * /goal — shows options to add a goal or list active goals.
- */
 export async function goalCommand(ctx: Context): Promise<void> {
   await ctx.reply('🎯 What would you like to do?', { reply_markup: GOAL_ACTION_KEYBOARD });
 }
 
-/**
- * Handles text messages for users in the goal creation flow.
- */
 export async function handleGoalReply(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId) return false;
@@ -54,15 +50,12 @@ export async function handleGoalReply(ctx: Context): Promise<boolean> {
   const text = ctx.message?.text?.trim();
   if (!text) return false;
 
-  session.text = text;
+  session.text = sanitizeInput(text);
   session.step = 'area';
   await ctx.reply('Which area does this goal belong to?', { reply_markup: GOAL_AREA_KEYBOARD });
   return true;
 }
 
-/**
- * Handles inline keyboard callbacks for the goal flow.
- */
 export async function handleGoalCallback(ctx: Context): Promise<boolean> {
   const userId = ctx.from?.id;
   if (!userId) return false;
@@ -70,7 +63,6 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data) return false;
 
-  // Action selection
   if (data === 'goal_action_add') {
     goalSessions.set(userId, { step: 'text' });
     await ctx.answerCallbackQuery();
@@ -87,7 +79,6 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
   const session = goalSessions.get(userId);
   if (!session) return false;
 
-  // Area selection
   if (data.startsWith('goal_area_') && session.step === 'area') {
     session.area = data.replace('goal_area_', '') as GoalArea;
     session.step = 'timeframe';
@@ -96,7 +87,6 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  // Timeframe selection
   if (data.startsWith('goal_tf_') && session.step === 'timeframe') {
     const timeframe = data.replace('goal_tf_', '') as GoalTimeframe;
     await ctx.answerCallbackQuery();
@@ -108,24 +98,24 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
   return false;
 }
 
-async function finishGoalCreation(
-  ctx: Context,
-  session: GoalSession,
-  timeframe: GoalTimeframe
-): Promise<void> {
+async function finishGoalCreation(ctx: Context, session: GoalSession, timeframe: GoalTimeframe): Promise<void> {
+  const input = { title: session.text!, area: session.area!, timeframe };
+
   try {
-    const goal = await createGoal({
-      title: session.text!,
-      area: session.area!,
-      timeframe,
-    });
+    // Primary — Obsidian
+    await writeGoal(input);
+
+    // Secondary — Notion (best-effort)
+    createGoal(input).catch((err) =>
+      logger.warn('Notion goal sync failed (data safe in Obsidian)', { err })
+    );
 
     await ctx.reply(
-      `✅ Goal set!\n\n🎯 <b>${escapeHtml(goal.title)}</b>\n📂 Area: <b>${goal.area}</b>\n🗓 Timeframe: <b>${goal.timeframe}</b>`,
+      `✅ Goal set!\n\n🎯 <b>${escapeHtml(input.title)}</b>\n📂 Area: <b>${input.area}</b>\n🗓 Timeframe: <b>${timeframe}</b>`,
       { parse_mode: 'HTML' }
     );
   } catch (error) {
-    logger.error('Failed to create goal via bot', { error });
+    logger.error('Failed to create goal', { error });
     await ctx.reply('❌ Failed to create goal. Please try again.');
   }
 }
@@ -153,7 +143,7 @@ async function sendGoalsList(ctx: Context): Promise<void> {
 
     await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
   } catch (error) {
-    logger.error('Failed to list goals via bot', { error });
+    logger.error('Failed to list goals', { error });
     await ctx.reply('❌ Failed to fetch goals. Please try again.');
   }
 }
