@@ -59,7 +59,7 @@ export async function addToInbox(
       source,
       status: 'Unprocessed',
       notes,
-      createdTime: response.created_time,
+      createdTime: (response as unknown as { created_time: string }).created_time ?? new Date().toISOString(),
     };
   } catch (error) {
     logger.error('Failed to add to inbox', { error, text, source });

@@ -74,7 +74,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
       area: input.area,
       dueDate: input.dueDate,
       projectId: input.projectId,
-      createdTime: response.created_time,
+      createdTime: (response as unknown as { created_time: string }).created_time ?? new Date().toISOString(),
     };
   } catch (error) {
     logger.error('Failed to create task', { error, input });

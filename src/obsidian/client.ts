@@ -85,14 +85,14 @@ export class ObsidianClient {
     const results: string[] = [];
 
     async function walk(dir: string): Promise<void> {
-      let entries: Awaited<ReturnType<typeof fs.readdir>>;
+      let entries: import('fs').Dirent[];
       try {
-        entries = await fs.readdir(dir, { withFileTypes: true });
+        entries = await fs.readdir(dir, { withFileTypes: true, encoding: 'utf-8' }) as import('fs').Dirent[];
       } catch {
         return;
       }
       for (const entry of entries) {
-        const fullPath = path.join(dir, entry.name);
+        const fullPath = path.join(dir, String(entry.name));
         if (entry.isDirectory()) {
           await walk(fullPath);
         } else {
