@@ -12,11 +12,16 @@
     "lint": "eslint src/**/*.ts",
     "typecheck": "tsc --noEmit"
   },
-  "keywords": ["telegram", "notion", "obsidian", "personal-os", "life-management"],
+  "keywords": [
+    "telegram",
+    "notion",
+    "obsidian",
+    "personal-os",
+    "life-management"
+  ],
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0",
     "@notionhq/client": "^2.2.15",
     "dotenv": "^16.4.5",
     "grammy": "^1.31.0",

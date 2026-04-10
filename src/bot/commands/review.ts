@@ -1,12 +1,10 @@
 import { InlineKeyboard } from 'grammy';
 import type { CommandContext, Context } from 'grammy';
 import { createDailyNote, appendToDailyNote } from '../../obsidian/modules/daily';
-import { createWeeklyReview, appendSummaryToWeekly, formatWeekRange } from '../../obsidian/modules/weekly';
+import { createWeeklyReview, formatWeekRange } from '../../obsidian/modules/weekly';
 import { getCompletedTasksThisWeek } from '../../notion/modules/tasks';
 import { countHabitsThisWeek } from '../../notion/modules/habits';
 import { getSportSessionsThisWeek } from '../../notion/modules/sport';
-import { getActiveGoals } from '../../notion/modules/goals';
-import { summariseWeek } from '../../llm/summarise';
 import { formatDate } from '../../utils/formatter';
 import { logger } from '../../utils/logger';
 
@@ -14,7 +12,6 @@ const REVIEW_KEYBOARD = new InlineKeyboard()
   .text('🌅 Daily review', 'review_daily')
   .text('📅 Weekly review', 'review_weekly');
 
-// Tracks users in a daily reflection Q&A flow
 const dailyReflectionSessions = new Map<number, { step: number; answers: string[] }>();
 
 const DAILY_QUESTIONS = [
@@ -54,7 +51,6 @@ export async function handleReviewReply(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  // All questions answered — save to daily note
   dailyReflectionSessions.delete(userId);
   await saveReflectionToDailyNote(ctx, session.answers);
   return true;
@@ -88,10 +84,12 @@ async function startDailyReview(ctx: Context): Promise<void> {
 
   try {
     const { created } = await createDailyNote();
-    const noteStatus = created ? 'Created today\'s daily note.' : 'Daily note already exists.';
+    const noteStatus = created ? "Created today's daily note." : 'Daily note already exists.';
 
     dailyReflectionSessions.set(userId, { step: 0, answers: [] });
-    await ctx.reply(`📓 ${noteStatus}\n\nLet's do your daily review. Answer each question:\n\n${DAILY_QUESTIONS[0]}`);
+    await ctx.reply(
+      `📓 ${noteStatus}\n\nLet's do your daily review:\n\n${DAILY_QUESTIONS[0]}`
+    );
   } catch (error) {
     logger.error('Failed to start daily review', { error });
     await ctx.reply('❌ Failed to start daily review. Please try again.');
@@ -99,14 +97,13 @@ async function startDailyReview(ctx: Context): Promise<void> {
 }
 
 async function startWeeklyReview(ctx: Context): Promise<void> {
-  await ctx.reply('⏳ Generating your weekly review...');
+  await ctx.reply('⏳ Pulling your weekly stats...');
 
   try {
-    const [completedTasks, habitCount, sportSessions, goals] = await Promise.all([
+    const [completedTasks, habitCount, sportSessions] = await Promise.all([
       getCompletedTasksThisWeek(),
       countHabitsThisWeek(),
       getSportSessionsThisWeek(),
-      getActiveGoals(),
     ]);
 
     const stats = {
@@ -116,25 +113,14 @@ async function startWeeklyReview(ctx: Context): Promise<void> {
     };
 
     const { path } = await createWeeklyReview(stats);
-
-    // Generate AI summary
-    const weekData = {
-      ...stats,
-      topTasks: completedTasks.slice(0, 5).map((t) => t.title),
-      goals: goals.slice(0, 3).map((g) => g.title),
-    };
-    const summary = await summariseWeek(weekData);
-    await appendSummaryToWeekly(summary);
-
     const weekRange = formatWeekRange();
+
     const lines = [
       `📅 <b>Weekly Review — ${weekRange}</b>\n`,
       `📋 Tasks completed: <b>${stats.tasksCompleted}</b>`,
       `✅ Habits logged: <b>${stats.habitsLogged}</b>`,
-      `💪 Sport sessions: <b>${stats.sportSessions}</b>\n`,
-      `🤖 <b>AI Summary</b>`,
-      summary,
-      `\n<i>Full review saved to: ${path}</i>`,
+      `💪 Sport sessions: <b>${stats.sportSessions}</b>`,
+      `\n<i>Review note saved to: ${path}</i>`,
     ];
 
     await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });

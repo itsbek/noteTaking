@@ -24,13 +24,6 @@ const envSchema = z.object({
   // Obsidian
   OBSIDIAN_VAULT_PATH: z.string().min(1, 'OBSIDIAN_VAULT_PATH is required'),
 
-  // LLM (provider-agnostic)
-  LLM_PROVIDER: z.enum(['anthropic', 'openai']).default('anthropic'),
-  LLM_MODEL: z.string().default('claude-sonnet-4-20250514'),
-  LLM_API_KEY: z.string().min(1, 'LLM_API_KEY is required'),
-  // Base URL for OpenAI-compatible APIs (Ollama: http://localhost:11434/v1, Groq, Together, etc.)
-  LLM_BASE_URL: z.string().default('https://api.openai.com/v1'),
-
   // Personalisation
   USER_NAME: z.string().default('User'),
 

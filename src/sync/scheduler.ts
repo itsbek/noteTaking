@@ -6,8 +6,6 @@ import { logger } from '../utils/logger';
 import { createDailyNote } from '../obsidian/modules/daily';
 import { syncCompletedTasksToObsidian } from './notion-to-obsidian';
 import { getOverdueTasks } from '../notion/modules/tasks';
-import { getActiveGoals } from '../notion/modules/goals';
-import { morningBriefing } from '../llm/summarise';
 import { escapeHtml } from '../utils/formatter';
 
 /**
@@ -44,30 +42,32 @@ export function startScheduler(bot: Bot<Context>): void {
     { timezone: tz }
   );
 
-  // ── Morning briefing — 08:00 ─────────────────────────────────────────────
+  // ── Morning summary — 08:00 ──────────────────────────────────────────────
   cron.schedule(
     '0 8 * * *',
     async () => {
-      logger.info('[Scheduler] Sending morning briefing');
+      logger.info('[Scheduler] Sending morning summary');
       try {
-        const [tasks, goals] = await Promise.all([
-          getOverdueTasks(),
-          getActiveGoals(),
-        ]);
+        const tasks = await getOverdueTasks();
 
-        const briefing = await morningBriefing(tasks, goals);
+        const taskLines = tasks
+          .slice(0, 5)
+          .map((t) => {
+            const due = t.dueDate ? ` <i>${t.dueDate}</i>` : '';
+            return `  • ${escapeHtml(t.title)}${due}`;
+          })
+          .join('\n');
 
-        const taskLines = tasks.slice(0, 5).map((t) => `  • ${escapeHtml(t.title)}`).join('\n');
         const taskSection = tasks.length > 0
-          ? `\n\n<b>📋 Today's tasks</b>\n${taskLines}`
-          : '';
+          ? `\n\n<b>📋 Tasks due today</b>\n${taskLines}${tasks.length > 5 ? `\n  … and ${tasks.length - 5} more` : ''}`
+          : '\n\n✅ No tasks due today.';
 
         await broadcast(
-          `🌅 <b>Good morning!</b>\n\n${escapeHtml(briefing)}${taskSection}`,
+          `🌅 <b>Good morning, ${escapeHtml(env.USER_NAME)}!</b>${taskSection}\n\nUse /status for a full overview.`,
           { parse_mode: 'HTML' }
         );
       } catch (error) {
-        logger.error('[Scheduler] Morning briefing failed', { error });
+        logger.error('[Scheduler] Morning summary failed', { error });
       }
     },
     { timezone: tz }
@@ -79,9 +79,7 @@ export function startScheduler(bot: Bot<Context>): void {
     async () => {
       logger.info('[Scheduler] Sending evening reminder');
       try {
-        await broadcast(
-          `🌙 Time for your evening reflection!\n\nUse /review to log how your day went.`
-        );
+        await broadcast(`🌙 Time for your evening reflection!\n\nUse /review to log how your day went.`);
       } catch (error) {
         logger.error('[Scheduler] Evening reminder failed', { error });
       }
@@ -95,9 +93,7 @@ export function startScheduler(bot: Bot<Context>): void {
     async () => {
       logger.info('[Scheduler] Sending weekly review prompt');
       try {
-        await broadcast(
-          `📅 Ready for your weekly review? Use /review to get started.`
-        );
+        await broadcast(`📅 Ready for your weekly review? Use /review to get started.`);
       } catch (error) {
         logger.error('[Scheduler] Weekly review prompt failed', { error });
       }

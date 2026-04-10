@@ -40,21 +40,6 @@ export async function createWeeklyReview(
 }
 
 /**
- * Appends an AI-generated summary to the weekly review note.
- */
-export async function appendSummaryToWeekly(summary: string, date: Date = new Date()): Promise<void> {
-  const notePath = getWeeklyNotePath(date);
-
-  try {
-    await obsidianClient.appendToFile(notePath, `\n## 🤖 AI Summary\n${summary}\n`);
-    logger.info(`Summary appended to weekly review: ${notePath}`);
-  } catch (error) {
-    logger.error('Failed to append summary to weekly review', { error });
-    throw error;
-  }
-}
-
-/**
  * Formats the week date range for display in Telegram messages.
  */
 export function formatWeekRange(): string {
