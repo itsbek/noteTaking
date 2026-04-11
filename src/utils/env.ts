@@ -85,7 +85,9 @@ const envSchema = z.object({
   NOTION_SPORT_DB_ID: z.string().min(1, 'NOTION_SPORT_DB_ID is required'),
 
   // Obsidian
-  OBSIDIAN_VAULT_PATH: z.string().min(1, 'OBSIDIAN_VAULT_PATH is required'),
+  OBSIDIAN_API_KEY: z.string().min(1, 'OBSIDIAN_API_KEY is required'),
+  OBSIDIAN_HOST: z.string().default('localhost'),
+  OBSIDIAN_VAULT_PATH: z.string().default('/vault'),
 
   // Personalisation
   USER_NAME: z.string().default('User'),

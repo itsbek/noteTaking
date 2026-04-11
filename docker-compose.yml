@@ -10,6 +10,8 @@ services:
         required: false
     environment:
       MASTER_KEY:                    # pulled from host shell — never hardcoded
+      OBSIDIAN_API_KEY:              # pulled from .env / .env.enc at runtime
+      OBSIDIAN_HOST:                 # LAN IP of the Mac running Obsidian REST API
       OBSIDIAN_VAULT_PATH: /vault   # always /vault inside the container
       NODE_ENV: production
     volumes:
