@@ -5,12 +5,14 @@ import { createWeeklyReview, formatWeekRange } from '../../obsidian/modules/week
 import { getCompletedTasksThisWeek } from '../../notion/modules/tasks';
 import { countHabitsThisWeek } from '../../notion/modules/habits';
 import { getSportSessionsThisWeek } from '../../notion/modules/sport';
-import { formatDate } from '../../utils/formatter';
+import { formatDate, sanitizeInput } from '../../utils/formatter';
 import { logger } from '../../utils/logger';
 
 const REVIEW_KEYBOARD = new InlineKeyboard()
   .text('🌅 Daily review', 'review_daily')
-  .text('📅 Weekly review', 'review_weekly');
+  .text('📅 Weekly review', 'review_weekly')
+  .row()
+  .text('✖ Cancel', 'review_cancel');
 
 const dailyReflectionSessions = new Map<number, { step: number; answers: string[] }>();
 
@@ -40,7 +42,7 @@ export async function handleReviewReply(ctx: Context): Promise<boolean> {
   const session = dailyReflectionSessions.get(userId);
   if (!session) return false;
 
-  const answer = ctx.message?.text?.trim() ?? '';
+  const answer = sanitizeInput(ctx.message?.text?.trim() ?? '', 1000);
   session.answers.push(answer);
 
   const nextStep = session.step + 1;
@@ -64,6 +66,13 @@ export async function handleReviewCallback(ctx: Context): Promise<boolean> {
   if (!data?.startsWith('review_')) return false;
 
   await ctx.answerCallbackQuery();
+
+  if (data === 'review_cancel') {
+    const userId = ctx.from?.id;
+    if (userId) dailyReflectionSessions.delete(userId);
+    await ctx.reply('Review cancelled.');
+    return true;
+  }
 
   if (data === 'review_daily') {
     await startDailyReview(ctx);

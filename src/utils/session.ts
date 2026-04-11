@@ -7,8 +7,17 @@ export class SessionStore<T> {
   private readonly store = new Map<number, { data: T; expiresAt: number }>();
   private readonly ttlMs: number;
 
-  constructor(ttlMs = 5 * 60 * 1000 /* 5 minutes */) {
+  constructor(ttlMs = 2 * 60 * 1000 /* 2 minutes — reduces stale-session window */) {
     this.ttlMs = ttlMs;
+    // Purge expired entries every minute to prevent unbounded memory growth
+    setInterval(() => this.purgeExpired(), 60_000).unref();
+  }
+
+  private purgeExpired(): void {
+    const now = Date.now();
+    for (const [userId, entry] of this.store) {
+      if (now > entry.expiresAt) this.store.delete(userId);
+    }
   }
 
   set(userId: number, data: T): void {

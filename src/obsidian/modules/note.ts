@@ -3,11 +3,16 @@ import { genericNoteTemplate, projectNoteTemplate } from '../templates';
 import { logger } from '../../utils/logger';
 
 /**
- * Sanitises a string for use as a file name by removing invalid characters.
+ * Sanitises a string for use as a file name.
+ * Rejects path traversal sequences before stripping other invalid characters.
  */
 function sanitiseFileName(name: string): string {
+  // Detect traversal attempts before any stripping — the raw string must be safe
+  if (/\.\./.test(name) || /[/\\]/.test(name)) {
+    throw new Error('Invalid note title: path traversal characters are not allowed');
+  }
   return name
-    .replace(/[/\\?%*:|"<>]/g, '-')
+    .replace(/[?%*:|"<>]/g, '-')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 100);

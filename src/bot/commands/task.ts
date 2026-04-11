@@ -6,6 +6,9 @@ import { parseNaturalDate, formatDate, sanitizeInput, escapeHtml } from '../../u
 import { SessionStore } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
+const VALID_AREAS = new Set<TaskArea>(['Work', 'Study', 'Personal', 'Health', 'Finance']);
+const VALID_PRIORITIES = new Set<TaskPriority>(['P1-Critical', 'P2-High', 'P3-Medium', 'P4-Low']);
+
 type TaskStep = 'title' | 'area' | 'priority' | 'due';
 
 interface TaskSession {
@@ -19,13 +22,15 @@ const taskSessions = new SessionStore<TaskSession>();
 
 const AREA_KEYBOARD = new InlineKeyboard()
   .text('Work', 'task_area_Work').text('Study', 'task_area_Study').text('Personal', 'task_area_Personal').row()
-  .text('Health', 'task_area_Health').text('Finance', 'task_area_Finance');
+  .text('Health', 'task_area_Health').text('Finance', 'task_area_Finance').row()
+  .text('✖ Cancel', 'task_cancel');
 
 const PRIORITY_KEYBOARD = new InlineKeyboard()
   .text('🔴 P1 Critical', 'task_prio_P1-Critical').row()
   .text('🟠 P2 High', 'task_prio_P2-High').row()
   .text('🟡 P3 Medium', 'task_prio_P3-Medium').row()
-  .text('🟢 P4 Low', 'task_prio_P4-Low');
+  .text('🟢 P4 Low', 'task_prio_P4-Low').row()
+  .text('✖ Cancel', 'task_cancel');
 
 export async function taskCommand(ctx: Context): Promise<void> {
   const userId = ctx.from?.id;
@@ -82,8 +87,20 @@ export async function handleTaskCallback(ctx: Context): Promise<boolean> {
   const session = taskSessions.get(userId);
   if (!session) return false;
 
+  if (data === 'task_cancel') {
+    taskSessions.delete(userId);
+    await ctx.answerCallbackQuery();
+    await ctx.reply('Task creation cancelled.');
+    return true;
+  }
+
   if (data.startsWith('task_area_') && session.step === 'area') {
-    session.area = data.replace('task_area_', '') as TaskArea;
+    const area = data.replace('task_area_', '') as TaskArea;
+    if (!VALID_AREAS.has(area)) {
+      await ctx.answerCallbackQuery('Invalid selection');
+      return true;
+    }
+    session.area = area;
     session.step = 'priority';
     await ctx.answerCallbackQuery();
     await ctx.reply('Priority?', { reply_markup: PRIORITY_KEYBOARD });
@@ -91,7 +108,12 @@ export async function handleTaskCallback(ctx: Context): Promise<boolean> {
   }
 
   if (data.startsWith('task_prio_') && session.step === 'priority') {
-    session.priority = data.replace('task_prio_', '') as TaskPriority;
+    const priority = data.replace('task_prio_', '') as TaskPriority;
+    if (!VALID_PRIORITIES.has(priority)) {
+      await ctx.answerCallbackQuery('Invalid selection');
+      return true;
+    }
+    session.priority = priority;
     session.step = 'due';
     await ctx.answerCallbackQuery();
     await ctx.reply('Due date? (e.g. "tomorrow", "25 Apr", or "skip")');

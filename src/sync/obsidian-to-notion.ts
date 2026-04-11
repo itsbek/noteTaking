@@ -1,10 +1,40 @@
+import { z } from 'zod';
 import { obsidianClient } from '../obsidian/client';
-import { addToInbox, type InboxSource } from '../notion/modules/inbox';
-import { createTask, type TaskPriority, type TaskArea } from '../notion/modules/tasks';
-import { createGoal, type GoalArea, type GoalTimeframe } from '../notion/modules/goals';
-import { logSportSession, type SportType } from '../notion/modules/sport';
+import { addToInbox } from '../notion/modules/inbox';
+import { createTask } from '../notion/modules/tasks';
+import { createGoal } from '../notion/modules/goals';
+import { logSportSession } from '../notion/modules/sport';
 import { logHabit } from '../notion/modules/habits';
 import { logger } from '../utils/logger';
+import { yamlValue } from '../utils/formatter';
+
+// ── Zod schemas for vault file metadata ─────────────────────────────────────
+// Validates data read from Obsidian files before it reaches the Notion API.
+
+const inboxMetaSchema = z.object({
+  source: z.enum(['Telegram', 'Web', 'Email', 'Manual']).default('Manual'),
+});
+
+const taskMetaSchema = z.object({
+  title: z.string().min(1).max(500),
+  priority: z.enum(['P1-Critical', 'P2-High', 'P3-Medium', 'P4-Low']).default('P3-Medium'),
+  area: z.enum(['Work', 'Study', 'Personal', 'Health', 'Finance']).optional(),
+  due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+const goalMetaSchema = z.object({
+  title: z.string().min(1).max(500),
+  area: z.enum(['Career', 'Health', 'Finance', 'Relationships', 'Learning', 'Creativity']),
+  timeframe: z.enum(['Weekly', 'Monthly', 'Quarterly', 'Annual', '5-year']),
+});
+
+const sportMetaSchema = z.object({
+  activity: z.string().min(1).max(200),
+  type: z.enum(['Run', 'Gym', 'Cycling', 'Swimming', 'Football', 'Other']),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  duration_min: z.coerce.number().int().min(1).max(1440),
+  distance_km: z.coerce.number().min(0).max(500).optional(),
+});
 
 /**
  * Obsidian → Notion sync
@@ -49,55 +79,57 @@ function parseFrontmatter(content: string): ParsedFile {
 
 /** Inserts notion_id as the first key inside the existing --- block. */
 function injectNotionId(content: string, notionId: string): string {
-  // If file already has frontmatter, prepend inside it
+  const safeId = yamlValue(notionId); // properly escaped + quoted
   if (content.startsWith('---')) {
-    return content.replace(/^(---\r?\n)/, `$1notion_id: "${notionId}"\n`);
+    return content.replace(/^(---\r?\n)/, `$1notion_id: ${safeId}\n`);
   }
-  // No frontmatter — wrap in one
-  return `---\nnotion_id: "${notionId}"\n---\n\n${content}`;
+  return `---\nnotion_id: ${safeId}\n---\n\n${content}`;
 }
 
 // ── Per-folder sync handlers ─────────────────────────────────────────────────
 
 async function syncInbox(filePath: string, { meta, body }: ParsedFile): Promise<string | null> {
   if (!body) return null;
-  const source = (meta['source'] ?? 'Manual') as InboxSource;
-  const entry = await addToInbox(body, source);
+  const parsed = inboxMetaSchema.safeParse(meta);
+  const source = parsed.success ? parsed.data.source : 'Manual';
+  const entry = await addToInbox(body.slice(0, 2000), source); // hard cap on body length
   return entry.id;
 }
 
 async function syncTask(filePath: string, { meta }: ParsedFile): Promise<string | null> {
-  const title = meta['title'];
-  if (!title) return null;
-  const task = await createTask({
-    title,
-    priority: (meta['priority'] as TaskPriority) ?? 'P3-Medium',
-    area: meta['area'] as TaskArea | undefined,
-    dueDate: meta['due'],
-  });
+  const parsed = taskMetaSchema.safeParse(meta);
+  if (!parsed.success) {
+    logger.warn(`[Sync] Skipping ${filePath} — invalid task metadata: ${parsed.error.message}`);
+    return null;
+  }
+  const { title, priority, area, due } = parsed.data;
+  const task = await createTask({ title, priority, area, dueDate: due });
   return task.id;
 }
 
 async function syncGoal(filePath: string, { meta }: ParsedFile): Promise<string | null> {
-  const title = meta['title'];
-  const area = meta['area'] as GoalArea | undefined;
-  const timeframe = meta['timeframe'] as GoalTimeframe | undefined;
-  if (!title || !area || !timeframe) return null;
-  const goal = await createGoal({ title, area, timeframe });
+  const parsed = goalMetaSchema.safeParse(meta);
+  if (!parsed.success) {
+    logger.warn(`[Sync] Skipping ${filePath} — invalid goal metadata: ${parsed.error.message}`);
+    return null;
+  }
+  const goal = await createGoal(parsed.data);
   return goal.id;
 }
 
 async function syncSport(filePath: string, { meta }: ParsedFile): Promise<string | null> {
-  const activity = meta['activity'];
-  const type = meta['type'] as SportType | undefined;
-  const durationStr = meta['duration_min'];
-  if (!activity || !type || !durationStr) return null;
+  const parsed = sportMetaSchema.safeParse(meta);
+  if (!parsed.success) {
+    logger.warn(`[Sync] Skipping ${filePath} — invalid sport metadata: ${parsed.error.message}`);
+    return null;
+  }
+  const { activity, type, date, duration_min, distance_km } = parsed.data;
   const session = await logSportSession({
     activity,
     type,
-    durationMin: parseInt(durationStr, 10),
-    distanceKm: meta['distance_km'] ? parseFloat(meta['distance_km']) : undefined,
-    date: meta['date'],
+    durationMin: duration_min,
+    distanceKm: distance_km,
+    date,
   });
   return session.id;
 }

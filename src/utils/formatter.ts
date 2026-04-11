@@ -87,7 +87,13 @@ export function parseNaturalDate(input: string): Date | null {
 
   // Try ISO or standard date strings
   const parsed = new Date(input);
-  if (!isNaN(parsed.getTime())) return parsed;
+  if (!isNaN(parsed.getTime())) {
+    // Reject unreasonable dates (> 2 years past or > 5 years future)
+    const now = Date.now();
+    if (parsed.getTime() < now - 730 * 86_400_000) return null;
+    if (parsed.getTime() > now + 1825 * 86_400_000) return null;
+    return parsed;
+  }
 
   return null;
 }

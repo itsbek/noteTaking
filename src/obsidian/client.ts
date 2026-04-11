@@ -1,4 +1,5 @@
 import * as https from 'https';
+import type { TLSSocket } from 'tls';
 import { env } from '../utils/env';
 import { logger } from '../utils/logger';
 
@@ -7,10 +8,46 @@ import { logger } from '../utils/logger';
  *
  * All paths are relative to the vault root (e.g. "Inbox/2024-01-01-120000.md").
  * Connects to https://<OBSIDIAN_HOST>:27124 with the plugin API key.
- * The plugin uses a self-signed certificate — rejectUnauthorized is disabled.
+ *
+ * The plugin uses a self-signed certificate. When OBSIDIAN_TLS_FINGERPRINT is set
+ * the cert's SHA-256 fingerprint is pinned — any deviation (MITM, cert swap) causes
+ * the request to fail hard. Without a fingerprint the cert is not verified (local
+ * LAN / Tailscale only — MITM risk is accepted as low for this use-case).
+ *
+ * Generate your fingerprint:
+ *   openssl s_client -connect <host>:27124 2>/dev/null | openssl x509 -fingerprint -sha256 -noout
  */
 
-const agent = new https.Agent({ rejectUnauthorized: false });
+function buildAgent(): https.Agent {
+  const rawFP = env.OBSIDIAN_TLS_FINGERPRINT;
+
+  if (!rawFP) {
+    logger.warn(
+      '[Obsidian] OBSIDIAN_TLS_FINGERPRINT not set — TLS cert not verified. ' +
+      'Set it to the SHA-256 fingerprint to eliminate MITM risk.'
+    );
+    return new https.Agent({ rejectUnauthorized: false });
+  }
+
+  // Normalise: strip colons, uppercase
+  const expected = rawFP.replace(/:/g, '').toUpperCase();
+
+  return new https.Agent({
+    rejectUnauthorized: false, // Skip CA chain (self-signed); we verify via fingerprint below
+    checkServerIdentity: (_host: string, cert: { fingerprint256?: string }): Error | undefined => {
+      const actual = (cert.fingerprint256 ?? '').replace(/:/g, '').toUpperCase();
+      if (actual !== expected) {
+        return new Error(
+          `Obsidian TLS fingerprint mismatch — possible MITM attack. ` +
+          `Expected ${expected}, got ${actual}`
+        );
+      }
+      return undefined; // Accepted
+    },
+  } as ConstructorParameters<typeof https.Agent>[0]);
+}
+
+const agent = buildAgent();
 
 interface ApiResponse {
   status: number;

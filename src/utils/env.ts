@@ -29,6 +29,8 @@ function loadEnv(): void {
     }
 
     const key = Buffer.from(masterKeyHex, 'hex');
+    // Scrub key material from process environment immediately after reading
+    delete process.env['MASTER_KEY'];
 
     let payload: { iv: string; tag: string; data: string };
     try {
@@ -73,7 +75,14 @@ const envSchema = z.object({
   TELEGRAM_ALLOWED_IDS: z
     .string()
     .min(1, 'TELEGRAM_ALLOWED_IDS is required')
-    .transform((val) => val.split(',').map((id) => id.trim())),
+    .transform((val) =>
+      val.split(',').map((id) => {
+        const trimmed = id.trim();
+        if (!/^\d+$/.test(trimmed))
+          throw new Error(`Invalid Telegram user ID "${trimmed}" — must be numeric`);
+        return trimmed;
+      })
+    ),
 
   // Notion
   NOTION_API_KEY: z.string().min(1, 'NOTION_API_KEY is required'),
@@ -88,6 +97,10 @@ const envSchema = z.object({
   OBSIDIAN_API_KEY: z.string().min(1, 'OBSIDIAN_API_KEY is required'),
   OBSIDIAN_HOST: z.string().default('localhost'),
   OBSIDIAN_VAULT_PATH: z.string().default('/vault'),
+  // SHA-256 fingerprint of the Obsidian REST API TLS cert (colon-separated hex).
+  // Set this to pin the cert and prevent MITM on the local network.
+  // Generate: openssl s_client -connect <host>:27124 2>/dev/null | openssl x509 -fingerprint -sha256 -noout
+  OBSIDIAN_TLS_FINGERPRINT: z.string().optional(),
 
   // Personalisation
   USER_NAME: z.string().default('User'),
@@ -95,7 +108,13 @@ const envSchema = z.object({
   // System
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info'),
-  TIMEZONE: z.string().default('Europe/London'),
+  TIMEZONE: z
+    .string()
+    .refine((tz) => {
+      try { Intl.DateTimeFormat(undefined, { timeZone: tz }); return true; }
+      catch { return false; }
+    }, 'TIMEZONE must be a valid IANA timezone (e.g. Asia/Ho_Chi_Minh)')
+    .default('Europe/London'),
 });
 
 export type Env = z.infer<typeof envSchema>;

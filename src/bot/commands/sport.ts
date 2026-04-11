@@ -6,6 +6,8 @@ import { sanitizeInput, escapeHtml, formatDuration } from '../../utils/formatter
 import { SessionStore } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
+const VALID_SPORT_TYPES = new Set<SportType>(['Run', 'Gym', 'Cycling', 'Swimming', 'Football', 'Other']);
+
 type SportStep = 'type' | 'duration' | 'distance' | 'notes';
 
 interface SportSession {
@@ -20,7 +22,8 @@ const sportSessions = new SessionStore<SportSession>();
 const SPORT_TYPE_KEYBOARD = new InlineKeyboard()
   .text('🏃 Run', 'sport_type_Run').text('🏋️ Gym', 'sport_type_Gym').row()
   .text('🚴 Cycling', 'sport_type_Cycling').text('🏊 Swimming', 'sport_type_Swimming').row()
-  .text('⚽ Football', 'sport_type_Football').text('🎽 Other', 'sport_type_Other');
+  .text('⚽ Football', 'sport_type_Football').text('🎽 Other', 'sport_type_Other').row()
+  .text('✖ Cancel', 'sport_cancel');
 
 export async function sportCommand(ctx: Context): Promise<void> {
   const userId = ctx.from?.id;
@@ -40,8 +43,8 @@ export async function handleSportReply(ctx: Context): Promise<boolean> {
 
   if (session.step === 'duration') {
     const mins = parseInt(text, 10);
-    if (isNaN(mins) || mins <= 0) {
-      await ctx.reply('⚠️ Please enter the duration as a number (e.g. "45").');
+    if (isNaN(mins) || mins <= 0 || mins > 1440) {
+      await ctx.reply('⚠️ Please enter a duration between 1 and 1440 minutes.');
       return true;
     }
     session.durationMin = mins;
@@ -53,7 +56,7 @@ export async function handleSportReply(ctx: Context): Promise<boolean> {
   if (session.step === 'distance') {
     if (text.toLowerCase() !== 'skip' && text !== '') {
       const km = parseFloat(text);
-      if (!isNaN(km) && km > 0) session.distanceKm = km;
+      if (!isNaN(km) && km > 0 && km <= 500) session.distanceKm = km;
     }
     session.step = 'notes';
     await ctx.reply('📝 Any notes? (or type "skip")');
@@ -75,12 +78,26 @@ export async function handleSportCallback(ctx: Context): Promise<boolean> {
   if (!userId) return false;
 
   const data = ctx.callbackQuery?.data;
-  if (!data?.startsWith('sport_type_')) return false;
+  if (!data) return false;
+
+  if (data === 'sport_cancel') {
+    sportSessions.delete(userId);
+    await ctx.answerCallbackQuery();
+    await ctx.reply('Workout logging cancelled.');
+    return true;
+  }
+
+  if (!data.startsWith('sport_type_')) return false;
 
   const session = sportSessions.get(userId);
   if (!session || session.step !== 'type') return false;
 
-  session.type = data.replace('sport_type_', '') as SportType;
+  const type = data.replace('sport_type_', '') as SportType;
+  if (!VALID_SPORT_TYPES.has(type)) {
+    await ctx.answerCallbackQuery('Invalid selection');
+    return true;
+  }
+  session.type = type;
   session.step = 'duration';
   await ctx.answerCallbackQuery();
   await ctx.reply('⏱ How many minutes did you train?');

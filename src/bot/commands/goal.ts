@@ -12,6 +12,9 @@ import { sanitizeInput, escapeHtml } from '../../utils/formatter';
 import { SessionStore } from '../../utils/session';
 import { logger } from '../../utils/logger';
 
+const VALID_AREAS = new Set<GoalArea>(['Career', 'Health', 'Finance', 'Relationships', 'Learning', 'Creativity']);
+const VALID_TIMEFRAMES = new Set<GoalTimeframe>(['Weekly', 'Monthly', 'Quarterly', 'Annual', '5-year']);
+
 type GoalStep = 'text' | 'area' | 'timeframe';
 
 interface GoalSession {
@@ -25,12 +28,14 @@ const goalSessions = new SessionStore<GoalSession>();
 const GOAL_AREA_KEYBOARD = new InlineKeyboard()
   .text('Career', 'goal_area_Career').text('Health', 'goal_area_Health').row()
   .text('Finance', 'goal_area_Finance').text('Relationships', 'goal_area_Relationships').row()
-  .text('Learning', 'goal_area_Learning').text('Creativity', 'goal_area_Creativity');
+  .text('Learning', 'goal_area_Learning').text('Creativity', 'goal_area_Creativity').row()
+  .text('✖ Cancel', 'goal_cancel');
 
 const GOAL_TIMEFRAME_KEYBOARD = new InlineKeyboard()
   .text('Weekly', 'goal_tf_Weekly').text('Monthly', 'goal_tf_Monthly').row()
   .text('Quarterly', 'goal_tf_Quarterly').text('Annual', 'goal_tf_Annual').row()
-  .text('5-year', 'goal_tf_5-year');
+  .text('5-year', 'goal_tf_5-year').row()
+  .text('✖ Cancel', 'goal_cancel');
 
 const GOAL_ACTION_KEYBOARD = new InlineKeyboard()
   .text('➕ Add goal', 'goal_action_add')
@@ -63,6 +68,13 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data) return false;
 
+  if (data === 'goal_cancel') {
+    goalSessions.delete(userId);
+    await ctx.answerCallbackQuery();
+    await ctx.reply('Goal creation cancelled.');
+    return true;
+  }
+
   if (data === 'goal_action_add') {
     goalSessions.set(userId, { step: 'text' });
     await ctx.answerCallbackQuery();
@@ -80,7 +92,12 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
   if (!session) return false;
 
   if (data.startsWith('goal_area_') && session.step === 'area') {
-    session.area = data.replace('goal_area_', '') as GoalArea;
+    const area = data.replace('goal_area_', '') as GoalArea;
+    if (!VALID_AREAS.has(area)) {
+      await ctx.answerCallbackQuery('Invalid selection');
+      return true;
+    }
+    session.area = area;
     session.step = 'timeframe';
     await ctx.answerCallbackQuery();
     await ctx.reply('What is the timeframe?', { reply_markup: GOAL_TIMEFRAME_KEYBOARD });
@@ -89,6 +106,10 @@ export async function handleGoalCallback(ctx: Context): Promise<boolean> {
 
   if (data.startsWith('goal_tf_') && session.step === 'timeframe') {
     const timeframe = data.replace('goal_tf_', '') as GoalTimeframe;
+    if (!VALID_TIMEFRAMES.has(timeframe)) {
+      await ctx.answerCallbackQuery('Invalid selection');
+      return true;
+    }
     await ctx.answerCallbackQuery();
     await finishGoalCreation(ctx, session, timeframe);
     goalSessions.delete(userId);
