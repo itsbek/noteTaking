@@ -99,12 +99,12 @@ async function finishSportLog(ctx: Context, session: SportSession, notes?: strin
   };
 
   try {
-    // Primary — Obsidian
-    await writeSportSession(input);
+    // Primary — Notion (always reachable)
+    const sportEntry = await logSportSession(input);
 
-    // Secondary — Notion (best-effort)
-    logSportSession(input).catch((err) =>
-      logger.warn('Notion sport sync failed (data safe in Obsidian)', { err })
+    // Secondary — Obsidian (best-effort; embeds notion_id to prevent double-sync)
+    writeSportSession({ ...input, notionId: sportEntry.id }).catch((err) =>
+      logger.warn('Obsidian sport write failed (data safe in Notion)', { err })
     );
 
     const distanceLine = input.distanceKm ? `\n📏 Distance: <b>${input.distanceKm} km</b>` : '';

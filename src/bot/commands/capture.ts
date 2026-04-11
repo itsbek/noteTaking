@@ -8,7 +8,9 @@ import { logger } from '../../utils/logger';
 const awaitingCapture = new SessionSet();
 
 /**
- * /capture [text] — writes to Obsidian Inbox (primary), then syncs to Notion (best-effort).
+ * /capture [text] — writes to Notion Inbox (primary, always reachable), then
+ * mirrors to Obsidian (best-effort, non-blocking). The Notion page ID is embedded
+ * in the Obsidian frontmatter so the Obsidian→Notion sync job skips it.
  */
 export async function captureCommand(ctx: CommandContext<Context>): Promise<void> {
   const userId = ctx.from?.id;
@@ -39,12 +41,12 @@ export async function handleCaptureReply(ctx: Context): Promise<boolean> {
 async function performCapture(ctx: Context, raw: string): Promise<void> {
   const text = sanitizeInput(raw);
   try {
-    // Primary — Obsidian (must succeed)
-    await writeInboxEntry(text);
+    // Primary — Notion (always reachable, regardless of network/location)
+    const entry = await addToInbox(text, 'Telegram');
 
-    // Secondary — Notion (best-effort, non-blocking)
-    addToInbox(text, 'Telegram').catch((err) =>
-      logger.warn('Notion inbox sync failed (data safe in Obsidian)', { err })
+    // Secondary — Obsidian (best-effort; embeds notion_id to prevent double-sync)
+    writeInboxEntry(text, 'Telegram', entry.id).catch((err) =>
+      logger.warn('Obsidian inbox write failed (data safe in Notion)', { err })
     );
 
     const preview = truncate(escapeHtml(text), 100);

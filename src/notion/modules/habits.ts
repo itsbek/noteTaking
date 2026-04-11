@@ -21,12 +21,13 @@ export interface HabitEntry {
 export async function logHabit(
   habitName: string,
   done = true,
-  notes?: string
+  notes?: string,
+  date?: string
 ): Promise<HabitEntry> {
   try {
     notionRateLimiter.check();
 
-    const today = formatDate();
+    const today = date ?? formatDate();
 
     const properties: Record<string, unknown> = {
       Habit: {

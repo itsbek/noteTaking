@@ -5,6 +5,7 @@ import { env } from '../utils/env';
 import { logger } from '../utils/logger';
 import { createDailyNote } from '../obsidian/modules/daily';
 import { syncCompletedTasksToObsidian } from './notion-to-obsidian';
+import { syncObsidianToNotion } from './obsidian-to-notion';
 import { getOverdueTasks } from '../notion/modules/tasks';
 import { escapeHtml } from '../utils/formatter';
 
@@ -96,6 +97,21 @@ export function startScheduler(bot: Bot<Context>): void {
         await broadcast(`📅 Ready for your weekly review? Use /review to get started.`);
       } catch (error) {
         logger.error('[Scheduler] Weekly review prompt failed', { error });
+      }
+    },
+    { timezone: tz }
+  );
+
+  // ── Obsidian → Notion sync — every 15 minutes ───────────────────────────
+  // Picks up anything written directly in the Obsidian app (any device via iCloud).
+  // Silently skips when the Mac REST API is unreachable; retries on next tick.
+  cron.schedule(
+    '*/15 * * * *',
+    async () => {
+      try {
+        await syncObsidianToNotion();
+      } catch (error) {
+        logger.error('[Scheduler] Obsidian→Notion sync failed', { error });
       }
     },
     { timezone: tz }

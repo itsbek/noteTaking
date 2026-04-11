@@ -12,6 +12,7 @@ export interface ObsidianSportSession {
 
 /**
  * Writes a sport session to the Obsidian vault as Sport/YYYY-MM-DD-type.md
+ * @param notionId - When provided, embeds the Notion page ID so the sync job skips this file.
  */
 export async function writeSportSession(input: {
   activity: string;
@@ -19,6 +20,7 @@ export async function writeSportSession(input: {
   durationMin: number;
   distanceKm?: number;
   notes?: string;
+  notionId?: string;
 }): Promise<ObsidianSportSession> {
   const activity = sanitizeInput(input.activity);
   const today = formatDate();
@@ -32,6 +34,7 @@ export async function writeSportSession(input: {
     `date: "${today}"`,
     `duration_min: ${input.durationMin}`,
     ...(input.distanceKm !== undefined ? [`distance_km: ${input.distanceKm}`] : []),
+    ...(input.notionId ? [`notion_id: "${input.notionId}"`] : []),
     '---',
     '',
     `# ${activity}`,

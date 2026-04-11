@@ -110,12 +110,12 @@ async function finishTaskCreation(ctx: Context, session: TaskSession, dueDate?: 
   };
 
   try {
-    // Primary — Obsidian
-    await writeTask(input);
+    // Primary — Notion (always reachable)
+    const task = await createTask(input);
 
-    // Secondary — Notion (best-effort)
-    createTask(input).catch((err) =>
-      logger.warn('Notion task sync failed (data safe in Obsidian)', { err })
+    // Secondary — Obsidian (best-effort; embeds notion_id to prevent double-sync)
+    writeTask({ ...input, notionId: task.id }).catch((err) =>
+      logger.warn('Obsidian task write failed (data safe in Notion)', { err })
     );
 
     const dueLine = dueDate ? `\n📅 Due: <b>${dueDate}</b>` : '';

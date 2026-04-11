@@ -4,7 +4,10 @@ import { logger } from '../../utils/logger';
 
 /**
  * Appends a habit check-in to today's habit log file: Habits/YYYY-MM-DD.md
- * Creates the file with a header if it does not yet exist for today.
+ * Creates the file with frontmatter + header if it does not yet exist for today.
+ * Files written by the bot do NOT get notion_id per-line — the bot writes to
+ * Notion directly. The Obsidian→Notion sync job only picks up past-day files
+ * written directly in Obsidian (notion_synced: false).
  */
 export async function writeHabitEntry(habitName: string, done = true, notes?: string): Promise<void> {
   const name = sanitizeInput(habitName);
@@ -16,7 +19,16 @@ export async function writeHabitEntry(habitName: string, done = true, notes?: st
 
   const exists = await obsidianClient.fileExists(filePath);
   if (!exists) {
-    const header = `# Habits — ${formatDisplayDate()}\n\n`;
+    // Include frontmatter so the sync job can identify and skip today's file
+    const header = [
+      '---',
+      `date: "${today}"`,
+      `notion_synced: "bot"`,  // "bot" = written via bot, Notion already updated in real-time
+      '---',
+      '',
+      `# Habits — ${formatDisplayDate()}`,
+      '',
+    ].join('\n');
     await obsidianClient.writeFile(filePath, header);
   }
 
@@ -26,7 +38,7 @@ export async function writeHabitEntry(habitName: string, done = true, notes?: st
 
 /**
  * Reads today's habit log and returns a list of recorded habit names.
- * Used to populate the habit picker keyboard as a fallback when Notion is unavailable.
+ * Used as fallback when Notion is unavailable.
  */
 export async function readTodayHabitNames(): Promise<string[]> {
   const today = formatDate();

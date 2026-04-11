@@ -13,12 +13,14 @@ export interface ObsidianTask {
 
 /**
  * Writes a task to the Obsidian vault as Tasks/YYYY-MM-DD-slug.md with YAML frontmatter.
+ * @param notionId - When provided, embeds the Notion page ID so the sync job skips this file.
  */
 export async function writeTask(input: {
   title: string;
   priority: TaskPriority;
   area?: TaskArea;
   dueDate?: string;
+  notionId?: string;
 }): Promise<ObsidianTask> {
   const title = sanitizeInput(input.title);
   const now = new Date();
@@ -34,6 +36,7 @@ export async function writeTask(input: {
     ...(input.area ? [`area: ${yamlValue(input.area)}`] : []),
     ...(input.dueDate ? [`due: "${input.dueDate}"`] : []),
     `created: "${now.toISOString()}"`,
+    ...(input.notionId ? [`notion_id: "${input.notionId}"`] : []),
     '---',
     '',
     `# ${title}`,

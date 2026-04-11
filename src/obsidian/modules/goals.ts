@@ -12,11 +12,13 @@ export interface ObsidianGoal {
 
 /**
  * Writes a goal to the Obsidian vault as Goals/slug.md with YAML frontmatter.
+ * @param notionId - When provided, embeds the Notion page ID so the sync job skips this file.
  */
 export async function writeGoal(input: {
   title: string;
   area: GoalArea;
   timeframe: GoalTimeframe;
+  notionId?: string;
 }): Promise<ObsidianGoal> {
   const title = sanitizeInput(input.title);
   const slug = toSlug(title);
@@ -30,6 +32,7 @@ export async function writeGoal(input: {
     `status: "Active"`,
     `progress: 0`,
     `created: "${formatDate()}"`,
+    ...(input.notionId ? [`notion_id: "${input.notionId}"`] : []),
     '---',
     '',
     `# ${title}`,

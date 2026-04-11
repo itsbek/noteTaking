@@ -102,12 +102,12 @@ async function finishGoalCreation(ctx: Context, session: GoalSession, timeframe:
   const input = { title: session.text!, area: session.area!, timeframe };
 
   try {
-    // Primary — Obsidian
-    await writeGoal(input);
+    // Primary — Notion (always reachable)
+    const goal = await createGoal(input);
 
-    // Secondary — Notion (best-effort)
-    createGoal(input).catch((err) =>
-      logger.warn('Notion goal sync failed (data safe in Obsidian)', { err })
+    // Secondary — Obsidian (best-effort; embeds notion_id to prevent double-sync)
+    writeGoal({ ...input, notionId: goal.id }).catch((err) =>
+      logger.warn('Obsidian goal write failed (data safe in Notion)', { err })
     );
 
     await ctx.reply(

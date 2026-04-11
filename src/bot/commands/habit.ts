@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger';
 
 /**
  * /habit [name] — logs a habit check-in.
- * Writes to Obsidian first, syncs to Notion as secondary.
+ * Writes to Notion first (primary), mirrors to Obsidian (best-effort).
  */
 export async function habitCommand(ctx: CommandContext<Context>): Promise<void> {
   const userId = ctx.from?.id;
@@ -34,9 +34,9 @@ export async function handleHabitCallback(ctx: Context): Promise<boolean> {
 
 async function showHabitPicker(ctx: Context): Promise<void> {
   try {
-    // Try Obsidian today's log first, fall back to Notion recent habits
-    let names = await readTodayHabitNames();
-    if (names.length === 0) names = await getRecentHabitNames();
+    // Try Notion first (always reachable), fall back to Obsidian today's log
+    let names = await getRecentHabitNames().catch(() => [] as string[]);
+    if (names.length === 0) names = await readTodayHabitNames().catch(() => [] as string[]);
 
     if (names.length === 0) {
       await ctx.reply('No recent habits found. Use <code>/habit Morning run</code> to log one.', {
@@ -63,12 +63,12 @@ async function showHabitPicker(ctx: Context): Promise<void> {
 async function performHabitLog(ctx: Context, raw: string): Promise<void> {
   const habitName = sanitizeInput(raw);
   try {
-    // Primary — Obsidian
-    await writeHabitEntry(habitName, true);
+    // Primary — Notion (always reachable)
+    await logHabit(habitName, true);
 
-    // Secondary — Notion (best-effort)
-    logHabit(habitName, true).catch((err) =>
-      logger.warn('Notion habit sync failed (data safe in Obsidian)', { err })
+    // Secondary — Obsidian (best-effort)
+    writeHabitEntry(habitName, true).catch((err) =>
+      logger.warn('Obsidian habit write failed (data safe in Notion)', { err })
     );
 
     await ctx.reply(
